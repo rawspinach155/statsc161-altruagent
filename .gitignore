@@ -1,5 +1,8 @@
+
 # Secrets — never commit
 .env
+.env.*
+!.env.example
 
 # Leftover backup from an abnormally terminated scripts/smoke_game.py
 # --concurrent run (it swaps agent/agent.py's contents temporarily and
@@ -29,3 +32,17 @@ htmlcov/
 .vscode/
 .idea/
 .DS_Store
+
+# Generated game observations
+debug_observations/
+
+# Generated benchmark results
+benchmark_results/
+werewolf_benchmark_results/
+
+# Benchmark archives
+benchmark_results.zip
+werewolf_benchmark_results.zip
+
+# Generated logs
+*.log
