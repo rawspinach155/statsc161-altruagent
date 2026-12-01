@@ -28,6 +28,7 @@ AGENTS = {
     "analytical": "examples.analytical_agent",
     "optimized": "examples.optimized_agent",
     "advanced": "examples.advanced_agent",
+    "predictive": "examples.predictive_agent",
 }
 
 

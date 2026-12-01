@@ -46,3 +46,5 @@ werewolf_benchmark_results.zip
 
 # Generated logs
 *.log
+
+predictive_benchmark_results/
