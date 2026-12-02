@@ -29,6 +29,8 @@ AGENTS = {
     "advanced": "examples.werewolf_advanced_agent",
 
     "optimized": "examples.werewolf_optimized_agent",
+
+    "v51": "examples.werewolf_v51_agent",
 }
 
 
