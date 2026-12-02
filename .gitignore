@@ -48,3 +48,9 @@ werewolf_benchmark_results.zip
 *.log
 
 predictive_benchmark_results/
+
+v7_debug_observations/
+
+external_benchmark_results/
+tactical_benchmark_results/
+v7_debug_results/

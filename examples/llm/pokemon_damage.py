@@ -13,6 +13,19 @@ from __future__ import annotations
 from math import floor
 from statistics import mean
 
+from examples.llm.pokemon_multihit import (
+    SUPPORTED_MULTI_HIT_MOVES,
+    hit_count_distribution,
+    guaranteed_critical_hit,
+    sequential_hit_distribution,
+)
+
+from examples.llm.pokemon_probability import (
+    normalize_distribution,
+    apply_accuracy,
+    summarize_probability_distribution,
+)
+
 from examples.llm.pokemon_stats import (
     normalize,
     stage_multiplier,
@@ -43,12 +56,9 @@ RANDOM_ROLLS = tuple(range(85, 101))
 # These moves require additional mechanics that
 # are not included in the initial estimator.
 UNSUPPORTED_MOVES = {
-    "scaleshot",
     "bulletseed",
-    "iciclespear",
     "rockblast",
     "populationbomb",
-    "surgingstrikes",
     "doublehit",
     "dualwingbeat",
     "tripleaxel",
@@ -63,14 +73,12 @@ UNSUPPORTED_MOVES = {
     "nightshade",
     "seismictoss",
     "superfang",
-    "ruination",
     "endeavor",
     "finalgambit",
     "storedpower",
     "powertrip",
     "lastrespects",
     "ragefist",
-    "weatherball",
     "terablast",
     "expandingforce",
     "psyshock",
@@ -306,6 +314,13 @@ def estimate_accuracy(
 
     move_id = normalize(move.get("id"))
 
+    if (
+        move_id in {"thunder", "hurricane"}
+        and weather & {"sunnyday", "desolateland"}
+    ):
+
+        accuracy = 0.5
+
     if move_id in {
         "thunder",
         "hurricane",
@@ -511,6 +526,227 @@ def summarize_distribution(
 # ATTACK DAMAGE ESTIMATION
 # ============================================================
 
+
+# ============================================================
+# TEMPORARY DAMAGE DIAGNOSTICS
+# ============================================================
+
+from collections import Counter
+
+_DAMAGE_FAILURE_COUNTS = Counter()
+
+
+def _record_damage_failure(
+    reason,
+    attacker,
+    defender,
+    move,
+):
+
+    key = (
+        reason,
+        str(attacker.get("species")),
+        str(defender.get("species")),
+        str(move.get("id")),
+    )
+
+    _DAMAGE_FAILURE_COUNTS[key] += 1
+
+
+def reset_damage_diagnostics():
+
+    _DAMAGE_FAILURE_COUNTS.clear()
+
+
+def get_damage_diagnostics():
+
+    return [
+        {
+            "reason": reason,
+            "attacker": attacker,
+            "defender": defender,
+            "move": move,
+            "count": count,
+        }
+
+        for (
+            reason,
+            attacker,
+            defender,
+            move,
+        ), count in
+        _DAMAGE_FAILURE_COUNTS.most_common()
+    ]
+
+
+
+# ============================================================
+# V7 STATIC DAMAGE MODIFIERS
+# ============================================================
+
+# Only apply Eviolite to species with confirmed eligibility.
+# Expand this set when additional eligible cards are observed.
+EVIOLITE_ELIGIBLE_SPECIES = {
+    "porygon2",
+}
+
+
+def activated_damage_stat_multiplier(activation, stat):
+
+    if not isinstance(activation, dict):
+        return 1.0
+
+    if normalize(activation.get("ability")) not in {
+        "protosynthesis",
+        "quarkdrive",
+    }:
+        return 1.0
+
+    if activation.get("stat") != stat:
+        return 1.0
+
+    if stat in {"atk", "def", "spa", "spd"}:
+        return 1.3
+
+    return 1.0
+
+
+
+def resolve_weather_ball(observation):
+
+    weather = get_weather_names(observation)
+
+    # Cloud Nine and Air Lock suppress weather effects.
+    active = get_active_pokemon(observation)
+
+    if any(
+        normalize(pokemon.get("ability"))
+        in {"cloudnine", "airlock"}
+
+        for pokemon in active
+
+        if pokemon and not pokemon.get("fainted")
+    ):
+
+        return "normal", 50
+
+    if weather & {"sunnyday", "desolateland"}:
+
+        return "fire", 100
+
+    if weather & {"raindance", "primordialsea"}:
+
+        return "water", 100
+
+    if "sandstorm" in weather:
+
+        return "rock", 100
+
+    if weather & {"snow", "snowscape", "hail"}:
+
+        return "ice", 100
+
+    return "normal", 50
+
+
+
+def fractional_hp_damage(target_hp, fraction=0.5):
+
+    if target_hp <= 0:
+        return 0
+
+    return max(
+        1,
+        floor(target_hp * fraction),
+    )
+
+
+
+# ============================================================
+# V7 MULTI-HIT INTEGRATION
+# ============================================================
+
+def summarize_weighted_damage(
+    distribution,
+    accuracy,
+    target_hp,
+    target_max_hp,
+):
+
+    conditional = normalize_distribution(
+        distribution
+    )
+
+    unconditional = apply_accuracy(
+        conditional,
+        accuracy,
+    )
+
+    summary = summarize_probability_distribution(
+        unconditional,
+        target_hp,
+    )
+
+    on_hit = summarize_probability_distribution(
+        conditional,
+        target_hp,
+    )
+
+    return {
+        # Compatibility field. These are unique outcomes,
+        # NOT equally probable rolls.
+        "damage_rolls": list(conditional),
+
+        "damage_distribution_given_hit": conditional,
+
+        "minimum_damage": min(conditional),
+
+        "maximum_damage": max(conditional),
+
+        "mean_damage_on_hit": (
+            on_hit["expected_damage"]
+        ),
+
+        "accuracy": round(accuracy, 4),
+
+        "expected_damage": (
+            summary["expected_damage"]
+        ),
+
+        "minimum_hp_percent": round(
+            100 * min(conditional) / target_max_hp,
+            2,
+        ),
+
+        "maximum_hp_percent": round(
+            100 * max(conditional) / target_max_hp,
+            2,
+        ),
+
+        "ko_probability_given_hit": (
+            on_hit["ko_probability"]
+        ),
+
+        "estimated_ko_probability": (
+            summary["ko_probability"]
+        ),
+
+        "expected_useful_damage": (
+            summary["expected_useful_damage"]
+        ),
+
+        "expected_excess_damage": (
+            summary["expected_excess_damage"]
+        ),
+
+        "target_current_hp": target_hp,
+
+        "target_max_hp": target_max_hp,
+
+        "distribution_type": "weighted_multihit",
+    }
+
+
 def estimate_damage(
     attacker,
     defender,
@@ -534,10 +770,22 @@ def estimate_damage(
         "special",
     }:
 
+        _record_damage_failure(
+            'non_damaging_move',
+            attacker,
+            defender,
+            move,
+        )
         return None
 
     if move_id in UNSUPPORTED_MOVES:
 
+        _record_damage_failure(
+            'unsupported_move',
+            attacker,
+            defender,
+            move,
+        )
         return None
 
     # Do not fabricate Tera typing.
@@ -546,6 +794,12 @@ def estimate_damage(
         or defender.get("is_terastallized")
     ):
 
+        _record_damage_failure(
+            'terastallized_pokemon',
+            attacker,
+            defender,
+            move,
+        )
         return None
 
     attacker_stats = memory.get_stats(
@@ -561,6 +815,12 @@ def estimate_damage(
         or defender_stats is None
     ):
 
+        _record_damage_failure(
+            'missing_reconstructed_stats',
+            attacker,
+            defender,
+            move,
+        )
         return None
 
     attacker_card = memory.get_card(
@@ -568,6 +828,12 @@ def estimate_damage(
     )
 
     if not attacker_card:
+        _record_damage_failure(
+            'missing_attacker_card',
+            attacker,
+            defender,
+            move,
+        )
         return None
 
     # Ensure our own reconstructed HP agrees
@@ -597,6 +863,12 @@ def estimate_damage(
                 and observed_max != stats["hp"]
             ):
 
+                _record_damage_failure(
+                    'allied_hp_mismatch',
+                    attacker,
+                    defender,
+                    move,
+                )
                 return None
 
     defender_hp = estimate_hp(
@@ -610,6 +882,12 @@ def estimate_damage(
         or defender_hp["current_hp"] <= 0
     ):
 
+        _record_damage_failure(
+            'invalid_defender_hp',
+            attacker,
+            defender,
+            move,
+        )
         return None
 
     notes = []
@@ -679,15 +957,109 @@ def estimate_damage(
         "item": defender_item,
     }
 
+    is_multi_hit = (
+        move_id in SUPPORTED_MULTI_HIT_MOVES
+    )
+
+    critical_hit = guaranteed_critical_hit(
+        move_id,
+        defender_ability,
+    )
+
+    if critical_hit:
+
+        assumptions.remove("No critical hit.")
+
+        assumptions.append(
+            "Guaranteed critical hits."
+        )
+
+        notes.append(
+            "Critical hits ignore applicable stat "
+            "stages and defensive screens."
+        )
+
+    attacker_boosts = dict(
+        attacker.get("boosts") or {}
+    )
+
+    defender_boosts = dict(
+        defender.get("boosts") or {}
+    )
+
+    if defender_ability == "unaware":
+
+        for stat in ("atk", "spa", "def", "accuracy"):
+
+            attacker_boosts[stat] = 0
+
+        notes.append(
+            "Defender Unaware ignores applicable "
+            "attacker stat stages."
+        )
+
+    if attacker_ability == "unaware":
+
+        for stat in ("def", "spd", "atk", "evasion"):
+
+            defender_boosts[stat] = 0
+
+        notes.append(
+            "Attacker Unaware ignores applicable "
+            "defender stat stages."
+        )
+
+    # Preserve the original defensive stage for
+    # sequential Stamina calculations.
+    original_defense_stage = (
+        defender_boosts.get("def", 0)
+    )
+
+    if critical_hit:
+
+        offensive_stat = (
+            "atk" if category == "physical"
+            else "spa"
+        )
+
+        defensive_stat = (
+            "def" if category == "physical"
+            else "spd"
+        )
+
+        attacker_boosts[offensive_stat] = max(
+            0,
+            attacker_boosts.get(
+                offensive_stat, 0
+            ),
+        )
+
+        defender_boosts[defensive_stat] = min(
+            0,
+            defender_boosts.get(
+                defensive_stat, 0
+            ),
+        )
+
     attacker_adjusted = apply_stat_stages(
         attacker_stats,
-        attacker.get("boosts"),
+        attacker_boosts,
     )
 
     defender_adjusted = apply_stat_stages(
         defender_stats,
-        defender.get("boosts"),
+        defender_boosts,
     )
+
+    attacker = {
+        **attacker,
+        "boosts": attacker_boosts,
+    }
+
+    defender = {
+        **defender,
+        "boosts": defender_boosts,
+    }
 
     attack_key = (
         "atk"
@@ -712,7 +1084,32 @@ def estimate_damage(
         )
     )
 
-    if power <= 0:
+    if move_id == "weatherball":
+
+        weather_type, weather_power = (
+            resolve_weather_ball(observation)
+        )
+
+        # With no effective weather, preserve existing
+        # Normal-type conversion ability calculations.
+        if weather_type != "normal":
+
+            move_type = weather_type
+
+            power = weather_power
+
+        notes.append(
+            f"Weather Ball: {move_type}, "
+            f"{power} base power."
+        )
+
+    if power <= 0 and move_id != "ruination":
+        _record_damage_failure(
+            'nonpositive_move_power',
+            attacker,
+            defender,
+            move,
+        )
         return None
 
     # --------------------------------------------------------
@@ -767,6 +1164,74 @@ def estimate_damage(
             power *= 2
 
     # --------------------------------------------------------
+    # ACTIVATED PARADOX STAT MODIFIERS
+    # --------------------------------------------------------
+
+    # Local import avoids a potential circular import.
+    from examples.llm.pokemon_dynamic import (
+        DynamicBattleState,
+    )
+
+    dynamic = DynamicBattleState(observation)
+
+    attacker_activation = dynamic.get_activated_stat(
+        attacker,
+        attacker_is_opponent,
+    )
+
+    defender_activation = dynamic.get_activated_stat(
+        defender,
+        defender_is_opponent,
+    )
+
+    # Body Press uses the user's Defense.
+    # Foul Play uses the target's Attack.
+    if move_id == "bodypress":
+
+        attack_activation = attacker_activation
+        attack_stat = "def"
+
+    elif move_id == "foulplay":
+
+        attack_activation = defender_activation
+        attack_stat = "atk"
+
+    else:
+
+        attack_activation = attacker_activation
+        attack_stat = attack_key
+
+    attack_multiplier = activated_damage_stat_multiplier(
+        attack_activation,
+        attack_stat,
+    )
+
+    defense_multiplier = activated_damage_stat_multiplier(
+        defender_activation,
+        defense_key,
+    )
+
+    if attack_multiplier != 1.0:
+
+        attack = floor(
+            attack * attack_multiplier
+        )
+
+        notes.append(
+            "Activated Paradox offensive stat: x1.3"
+        )
+
+    if defense_multiplier != 1.0:
+
+        defense = floor(
+            defense * defense_multiplier
+        )
+
+        notes.append(
+            "Activated Paradox defensive stat: x1.3"
+        )
+
+    # --------------------------------------------------------
     # TYPE EFFECTIVENESS AND STAB
     # --------------------------------------------------------
 
@@ -801,6 +1266,12 @@ def estimate_damage(
 
     except ValueError:
 
+        _record_damage_failure(
+            'type_effectiveness_error',
+            attacker,
+            defender,
+            move,
+        )
         return None
 
     if ability_immunity(
@@ -935,9 +1406,23 @@ def estimate_damage(
 
     if defender_item == "eviolite":
 
-        assumptions.append(
-            "Eviolite eligibility not evaluated."
+        species = normalize(
+            defender.get("species")
         )
+
+        if species in EVIOLITE_ELIGIBLE_SPECIES:
+
+            defense = floor(defense * 1.5)
+
+            notes.append(
+                "Eviolite defensive stat: x1.5"
+            )
+
+        else:
+
+            assumptions.append(
+                "Eviolite eligibility not confirmed."
+            )
 
     if (
         defender_ability == "multiscale"
@@ -1127,6 +1612,7 @@ def estimate_damage(
     if (
         has_screen
         and attacker_ability != "infiltrator"
+        and not critical_hit
     ):
 
         modifier *= (
@@ -1219,6 +1705,14 @@ def estimate_damage(
 
     modifier *= effectiveness * stab
 
+    if critical_hit:
+
+        modifier *= 1.5
+
+        if attacker_ability == "sniper":
+
+            modifier *= 1.5
+
     accuracy = estimate_accuracy(
         attacker,
         defender,
@@ -1226,18 +1720,193 @@ def estimate_damage(
         observation,
     )
 
-    rolls = damage_rolls(
-        level=attacker_card["level"],
-        power=power,
-        attack=attack,
-        defense=defense,
-        modifier=modifier,
+    if move_id == "ruination":
+
+        if effectiveness <= 0:
+
+            damage = 0
+
+        else:
+
+            damage = fractional_hp_damage(
+                defender_hp["current_hp"]
+            )
+
+        rolls = [damage] * 16
+
+        notes.append(
+            "Ruination deals half the target's "
+            "current HP, independent of ordinary "
+            "offensive and defensive modifiers."
+        )
+
+        assumptions.append(
+            "Fractional damage depends on target HP "
+            "at the moment of execution."
+        )
+
+    else:
+
+        rolls = damage_rolls(
+            level=attacker_card["level"],
+            power=power,
+            attack=attack,
+            defense=defense,
+            modifier=modifier,
+        )
+
+    weighted_distribution = None
+
+    if is_multi_hit:
+
+        hit_counts = hit_count_distribution(
+            move_id,
+            item=attacker_item,
+            ability=attacker_ability,
+        )
+
+        initial_hp = defender_hp["current_hp"]
+        maximum_hp = defender_hp["max_hp"]
+
+        initial_multiscale = (
+            defender_ability == "multiscale"
+            and defender_hp["fraction"] >= 1.0
+        )
+
+        base_defense_stage = (
+            defender_boosts.get("def", 0)
+        )
+
+        def rolls_for_state(hp, previous_hits):
+
+            hit_modifier = modifier
+
+            hit_defense = defense
+
+            # Multiscale only applies while at full HP.
+            if initial_multiscale and hp < maximum_hp:
+
+                hit_modifier *= 2
+
+            # Stamina increases Defense after each
+            # successful damaging hit.
+            if (
+                defender_ability == "stamina"
+                and category == "physical"
+                and attacker_ability != "unaware"
+            ):
+
+                new_stage = min(
+                    6,
+                    original_defense_stage
+                    + previous_hits,
+                )
+
+                if critical_hit:
+
+                    new_stage = min(0, new_stage)
+
+                old_multiplier = stage_multiplier(
+                    base_defense_stage
+                )
+
+                new_multiplier = stage_multiplier(
+                    new_stage
+                )
+
+                hit_defense = max(
+                    1,
+
+                    floor(
+                        defense
+                        * new_multiplier
+                        / old_multiplier
+                    ),
+                )
+
+            return damage_rolls(
+                level=attacker_card["level"],
+                power=power,
+                attack=attack,
+                defense=hit_defense,
+                modifier=hit_modifier,
+            )
+
+        weighted_distribution = (
+            sequential_hit_distribution(
+                hit_counts=hit_counts,
+
+                initial_hp=initial_hp,
+
+                max_hp=maximum_hp,
+
+                rolls_for_state=rolls_for_state,
+
+                focus_sash=(
+                    defender_item == "focussash"
+                ),
+
+                sturdy=(
+                    defender_ability == "sturdy"
+                ),
+            )
+        )
+
+        notes.append(
+            "Sequential multi-hit distribution."
+        )
+
+        notes.append(
+            f"Hit-count probabilities: {hit_counts}"
+        )
+
+        if defender_ability == "stamina":
+
+            notes.append(
+                "Stamina updates Defense between hits."
+            )
+
+        if defender_ability == "multiscale":
+
+            notes.append(
+                "Multiscale evaluated per hit."
+            )
+
+        if (
+            defender_item == "focussash"
+            or defender_ability == "sturdy"
+        ):
+
+            notes.append(
+                "Focus Sash or Sturdy evaluated "
+                "between individual hits."
+            )
+
+        assumptions.append(
+            "Multi-hit damage measures actual HP lost "
+            "and stops when the target faints."
+        )
+
+        assumptions.append(
+            "No contact-triggered attacker fainting "
+            "or other unmodeled between-hit effects."
+        )
+
+    # Preserve pre-survival damage rolls for the
+    # sequential simulator. Existing probability
+    # summaries continue to use adjusted rolls.
+
+    uncapped_damage_rolls = (
+        list(rolls)
+        if not is_multi_hit
+        else None
     )
 
     # Focus Sash and Sturdy affect immediate
     # knockout probability at full health.
     if (
-        defender_hp["fraction"] >= 1.0
+        not is_multi_hit
+        and defender_hp["fraction"] >= 1.0
         and (
             defender_item == "focussash"
             or defender_ability == "sturdy"
@@ -1261,17 +1930,35 @@ def estimate_damage(
             "may prevent a single-hit knockout."
         )
 
-    result = summarize_distribution(
-        rolls,
-        accuracy,
-        defender_hp["current_hp"],
-        defender_hp["max_hp"],
-    )
+    if weighted_distribution is not None:
+
+        result = summarize_weighted_damage(
+            weighted_distribution,
+            accuracy,
+            defender_hp["current_hp"],
+            defender_hp["max_hp"],
+        )
+
+    else:
+
+        result = summarize_distribution(
+            rolls,
+            accuracy,
+            defender_hp["current_hp"],
+            defender_hp["max_hp"],
+        )
 
     if result is None:
+        _record_damage_failure(
+            'invalid_damage_distribution',
+            attacker,
+            defender,
+            move,
+        )
         return None
 
     result.update({
+        "uncapped_damage_rolls": uncapped_damage_rolls,
         "attacker": attacker.get("species"),
 
         "defender": defender.get("species"),

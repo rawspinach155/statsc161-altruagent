@@ -15,6 +15,11 @@ from itertools import product
 
 from examples.llm.pokemon_stats import normalize
 
+from examples.llm.pokemon_probability import (
+    normalize_distribution,
+    apply_accuracy,
+)
+
 
 # ============================================================
 # PROBABILITY DISTRIBUTIONS
@@ -22,6 +27,24 @@ from examples.llm.pokemon_stats import normalize
 
 def attack_distribution(result):
 
+    # Weighted damage probabilities are conditional
+    # on the attack successfully connecting.
+    weighted = result.get(
+        "damage_distribution_given_hit"
+    )
+
+    if weighted is not None:
+
+        conditional = normalize_distribution(
+            weighted
+        )
+
+        return apply_accuracy(
+            conditional,
+            result["accuracy"],
+        )
+
+    # Preserve legacy single-hit predictions.
     rolls = result["damage_rolls"]
 
     if not rolls:
@@ -282,6 +305,40 @@ def analyze_focus_fire(damage_options):
                 "target": first["defender"],
                 "moves": sorted(moves),
                 "reason": "Conditional Sucker Punch",
+            })
+
+            continue
+
+        # Multi-hit attacks may change defensive
+        # conditions before a teammate's move executes.
+        if moves & {
+            "surgingstrikes",
+            "scaleshot",
+            "iciclespear",
+        }:
+
+            skipped.append({
+                "target": first["defender"],
+                "moves": sorted(moves),
+                "reason": "Sequential multi-hit damage",
+            })
+
+            continue
+
+        # These attacks depend on HP at execution time.
+        # Static independent convolution may be misleading.
+        if moves & {
+            "ruination",
+            "superfang",
+            "eruption",
+            "waterspout",
+            "dragonenergy",
+        }:
+
+            skipped.append({
+                "target": first["defender"],
+                "moves": sorted(moves),
+                "reason": "Sequential HP-dependent damage",
             })
 
             continue

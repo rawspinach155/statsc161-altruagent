@@ -492,6 +492,27 @@ class LLMAgent:
             else self._clock() + budget
         )
 
+        # V7 SHARED DECISION DEADLINE
+
+        shared_deadline = getattr(
+            self,
+            "_shared_decision_deadline",
+            None,
+        )
+
+        if shared_deadline is not None:
+
+            deadline = (
+                shared_deadline
+
+                if deadline is None
+
+                else min(
+                    deadline,
+                    shared_deadline,
+                )
+            )
+
         for attempt in range(1, MAX_ATTEMPTS + 1):
 
             limit: dict = {}

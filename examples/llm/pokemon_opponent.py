@@ -945,6 +945,16 @@ def analyze_opponent_threats(
 
                     "spread": spread,
 
+                    # Preserve full numerical information
+                    # for internal battle simulation.
+                    "damage_result": damage,
+
+                    "accuracy": damage["accuracy"],
+
+                    "defender_item": damage.get(
+                        "defender_item"
+                    ),
+
                     "threat_score": score,
 
                     "notes": (

@@ -1,7 +1,7 @@
 
 """Lightweight Generation 9 move metadata.
 
-Covers all 72 moves observed in the tournament draft pool.
+Covers 87 moves observed during tournament practice.
 
 This is a metadata lookup, not a complete implementation
 of Pokemon move mechanics.
@@ -36,6 +36,21 @@ from examples.llm.pokemon_stats import normalize
 
 
 MOVE_ROWS = [
+    ("Aqua Jet", "water", "P", 40, 100, 1, "N"),
+    ("Hydro Pump", "water", "S", 110, 80, 0, "N"),
+    ("Hurricane", "flying", "S", 110, 70, 0, "N"),
+    ("Freeze-Dry", "ice", "S", 70, 100, 0, "N"),
+    ("High Horsepower", "ground", "P", 95, 95, 0, "N"),
+    ("Kowtow Cleave", "dark", "P", 85, True, 0, "N"),
+    ("Tri Attack", "normal", "S", 80, 100, 0, "N"),
+    ("Make It Rain", "steel", "S", 120, 100, 0, "F"),
+    ("Low Kick", "fighting", "P", 0, 100, 0, "N"),
+    ("Weather Ball", "normal", "S", 50, 100, 0, "N"),
+    ("Ruination", "dark", "S", 0, 90, 0, "N"),
+    ("Surging Strikes", "water", "P", 25, 100, 0, "N"),
+    ("Spikes", "ground", "T", 0, True, 0, "FOE_SIDE"),
+    ("Nasty Plot", "dark", "T", 0, True, 0, "SELF"),
+    ("Wish", "normal", "T", 0, True, 0, "SELF"),
     ("Bleakwind Storm", "flying", "S", 100, 80, 0, "F"),
     ("Body Press", "fighting", "P", 80, 100, 0, "N"),
     ("Brave Bird", "flying", "P", 120, 100, 0, "N"),
@@ -123,6 +138,7 @@ TARGET_NAMES = {
     "A": "ALL_ADJACENT",
     "SELF": "SELF",
     "SIDE": "ALLY_SIDE",
+    "FOE_SIDE": "FOE_SIDE",
     "FIELD": "FIELD",
     "ALLY": "ADJACENT_ALLY",
     "ALL": "ALL",
@@ -134,6 +150,51 @@ TARGET_NAMES = {
 # ============================================================
 
 MOVE_TAGS = {
+    "aquajet": ["priority"],
+
+    "hydropump": ["high_power"],
+
+    "hurricane": [
+        "weather_dependent_accuracy",
+        "possible_confusion",
+    ],
+
+    "freezedry": [
+        "special_type_effectiveness",
+        "possible_freeze",
+    ],
+
+    "highhorsepower": ["single_target_ground"],
+
+    "kowtowcleave": ["always_hits"],
+
+    "triattack": ["possible_status"],
+
+    "makeitrain": [
+        "spread_damage",
+        "self_special_attack_reduction",
+    ],
+
+    "lowkick": ["weight_dependent_power"],
+
+    "weatherball": [
+        "weather_dependent_power",
+        "weather_dependent_type",
+    ],
+
+    "ruination": ["fractional_hp_damage"],
+
+    "surgingstrikes": [
+        "multi_hit",
+        "guaranteed_critical_hits",
+    ],
+
+    "spikes": ["entry_hazard"],
+
+    "nastyplot": ["special_setup"],
+
+    "wish": ["delayed_recovery"],
+
     "fakeout": [
         "first_turn_only",
         "flinch",

@@ -17,6 +17,9 @@ from __future__ import annotations
 
 from dataclasses import replace
 from time import perf_counter
+from pathlib import Path
+import json
+import os
 
 from dotenv import load_dotenv
 
@@ -30,6 +33,8 @@ from examples.llm.pokemon_stats import (
 
 from examples.llm.pokemon_damage import (
     analyze_damage_options,
+    reset_damage_diagnostics,
+    get_damage_diagnostics,
 )
 
 from examples.llm.pokemon_dynamic import (
@@ -53,6 +58,7 @@ from examples.llm.pokemon_joint import (
 )
 
 from examples.analytical_agent import is_alive
+
 
 
 # ============================================================
@@ -660,7 +666,27 @@ class PredictiveAgent(AdvancedAgent):
 
         self._draft_memory = DraftCardMemory()
 
+        # Frozen benchmark configuration:
+        # use only current-match draft information.
+
+        self._card_recovery_enabled = False
+
+        self._card_recovery = None
+
         self._predictive_session = None
+
+    def _additional_battle_analysis(
+        self,
+        state,
+        context,
+        observation,
+        memory,
+    ):
+
+        """Optional extension point for tactical analysis."""
+
+        return {}
+
 
     def _ask(
         self,
@@ -701,15 +727,118 @@ class PredictiveAgent(AdvancedAgent):
                     state.raw.get("session_id")
                 )
 
+                if self._card_recovery is not None:
+
+                    self._card_recovery.reset(
+                        state.raw.get("session_id")
+                    )
+
                 self._predictive_session = session
 
             self._draft_memory.ingest(
                 state.raw
             )
 
+            if self._card_recovery is not None:
+
+                self._card_recovery.ingest(
+                    state.raw
+                )
+
+            # Save observations for offline regression tests.
+            try:
+
+                session_id = str(
+                    state.raw.get("session_id")
+                    or "unknown_session"
+                )
+
+                folder = (
+                    Path("v7_debug_observations")
+                    / session_id
+                    / f"seat_{context.seat_position}"
+                )
+
+                folder.mkdir(
+                    parents=True,
+                    exist_ok=True,
+                )
+
+                version = state.raw.get(
+                    "state_version",
+                    0,
+                )
+
+                snapshot = (
+                    folder
+                    / f"{version}_{state.phase}.json"
+                )
+
+                snapshot.write_text(
+                    json.dumps(
+                        {
+                            "raw_state": state.raw,
+                            "draft_cards": self._draft_memory.cards,
+                            "ambiguous_species": sorted(
+                                self._draft_memory.ambiguous_species
+                            ),
+                        },
+                        indent=2,
+                        default=str,
+                    )
+                )
+
+            except Exception as error:
+
+                self._log(
+                    "[v7-debug] Snapshot error: "
+                    f"{type(error).__name__}: {error}"
+                )
+
             observation = (
                 state.raw.get("observation") or {}
             )
+
+            analysis_memory = self._draft_memory
+
+            recovered_cards = []
+
+            if (
+                self._card_recovery is not None
+
+                and state.phase in {
+                    "team_preview",
+                    "moving",
+                }
+            ):
+
+                try:
+
+                    (
+                        analysis_memory,
+                        recovered_cards,
+                    ) = self._card_recovery.enrich_memory(
+                        observation,
+                        self._draft_memory,
+                    )
+
+                    if recovered_cards:
+
+                        self._log(
+                            "[card-recovery] Recovered: "
+                            + json.dumps(recovered_cards)
+                        )
+
+                except Exception as error:
+
+                    analysis_memory = self._draft_memory
+
+                    recovered_cards = []
+
+                    self._log(
+                        "[card-recovery] Unavailable: "
+                        f"{type(error).__name__}: {error}"
+                    )
 
             # ====================================
             # DRAFT PHASE
@@ -771,7 +900,7 @@ class PredictiveAgent(AdvancedAgent):
 
                     "opponent_roster_stats": {
                         pokemon["species"]:
-                        self._draft_memory.get_stats(
+                        analysis_memory.get_stats(
                             pokemon
                         )
 
@@ -800,12 +929,123 @@ class PredictiveAgent(AdvancedAgent):
                     or []
                 ):
 
+                    reset_damage_diagnostics()
+
                     analysis = (
                         build_predictive_analysis(
                             observation,
-                            self._draft_memory,
+                            analysis_memory,
                         )
                     )
+
+                    # Preserve predictive diagnostics
+                    # before running optional extensions.
+
+                    failures = get_damage_diagnostics()
+
+                    try:
+
+                        additional_analysis = (
+                            self._additional_battle_analysis(
+                                state,
+                                context,
+                                observation,
+                                analysis_memory,
+                            )
+                        )
+
+                        if additional_analysis:
+
+                            analysis.update(
+                                additional_analysis
+                            )
+
+                    except Exception as error:
+
+                        self._log(
+                            "[predictive] Extension unavailable: "
+                            f"{type(error).__name__}: {error}"
+                        )
+
+                    relevant_failures = [
+                        failure
+                        for failure in failures
+                        if failure["reason"] != "non_damaging_move"
+                    ]
+
+                    if relevant_failures:
+
+                        self._log(
+                            "[v7-debug] Damage failures: "
+                            + json.dumps(relevant_failures)
+                        )
+
+                    if self._draft_memory.ambiguous_species:
+
+                        self._log(
+                            "[v7-debug] Ambiguous species: "
+                            + json.dumps(
+                                sorted(
+                                    self._draft_memory.ambiguous_species
+                                )
+                            )
+                        )
+
+                    if (
+                        not analysis["allied_attack_predictions"]
+                        or not analysis["incoming_threats"]
+                    ):
+
+                        self._log(
+                            "[v7-debug] Prediction coverage warning"
+                        )
+
+                        for side in (
+                            "active_pokemon",
+                            "opponent_active_pokemon",
+                        ):
+
+                            for pokemon in (
+                                observation.get(side) or []
+                            ):
+
+                                if not pokemon:
+                                    continue
+
+                                species = pokemon.get("species")
+
+                                self._log(
+                                    "[v7-debug] Pokemon: "
+                                    + json.dumps({
+                                        "side": side,
+                                        "species": species,
+                                        "base_stats": pokemon.get(
+                                            "base_stats"
+                                        ),
+                                        "current_hp": pokemon.get(
+                                            "current_hp"
+                                        ),
+                                        "max_hp": pokemon.get(
+                                            "max_hp"
+                                        ),
+                                        "hp_fraction": pokemon.get(
+                                            "current_hp_fraction"
+                                        ),
+                                        "terastallized": pokemon.get(
+                                            "is_terastallized"
+                                        ),
+                                        "card_found": (
+                                            self._draft_memory.get_card(
+                                                species
+                                            ) is not None
+                                        ),
+                                        "calculated_stats": (
+                                            self._draft_memory.get_stats(
+                                                pokemon
+                                            )
+                                        ),
+                                    })
+                                )
 
                     # Diagnostic logging:
                     # Identify opponent attacks or
@@ -830,6 +1070,29 @@ class PredictiveAgent(AdvancedAgent):
                         f"{analysis['joint_combinations_evaluated']} "
                         "joint comparisons"
                     )
+
+            if analysis is not None:
+
+                if self._card_recovery_enabled:
+
+                    analysis["historical_card_recovery"] = {
+                        "enabled": True,
+                        "recovered_cards": recovered_cards,
+                    }
+
+                    if recovered_cards:
+
+                        analysis["historical_card_recovery"][
+                            "warning"
+                        ] = (
+                            "Predictions involving recovered "
+                            "species use historical configurations "
+                            "rather than fully observed current-match "
+                            "configurations. Their EVs, IVs, nature, "
+                            "initial item and unrevealed moves "
+                            "remain estimates. Current battle "
+                            "evidence takes precedence."
+                        )
 
         except Exception as error:
 
