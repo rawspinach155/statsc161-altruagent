@@ -321,7 +321,8 @@ class WerewolfV5Agent(WerewolfAdvancedAgent):
 
                 self._log(
                     "[werewolf-v5] "
-                    "Joint inference unavailable"
+                    "Joint inference unavailable: "
+                    + str(joint.get("reason"))
                 )
 
                 return analysis

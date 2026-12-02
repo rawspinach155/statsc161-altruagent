@@ -22,6 +22,7 @@ from itertools import combinations
 
 DEFAULT_WOLF_COUNTS = {
     7: 2,
+    8: 2,
     14: 3,
 }
 
