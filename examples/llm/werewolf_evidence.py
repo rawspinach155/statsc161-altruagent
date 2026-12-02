@@ -57,6 +57,32 @@ PROPOSAL_PATTERNS = [
 ]
 
 
+# Additional patterns observed during live V5.1 gameplay.
+LIVE_PROPOSAL_PATTERNS = [
+
+    rf"\bi propose\s+(?:that\s+)?we\s+"
+    rf"(?:all\s+)?vote\s+(?:for\s+)?{PLAYER}",
+
+    rf"\bi propose\s+voting\s+"
+    rf"(?:for\s+)?{PLAYER}",
+
+    rf"\blet's\s+(?:all\s+)?"
+    rf"(?:align|place|cast|lock in|consolidate|unify)"
+    rf"\s+our votes\s+(?:on|for|around)\s+"
+    rf"{PLAYER}",
+
+    rf"\bwe should\s+"
+    rf"(?:align|place|cast|consolidate|unify)"
+    rf"\s+our votes\s+(?:on|for|around)\s+"
+    rf"{PLAYER}",
+
+    rf"\bi suggest\s+(?:that\s+)?we\s+"
+    rf"vote\s+(?:for\s+)?{PLAYER}",
+]
+
+PROPOSAL_PATTERNS.extend(LIVE_PROPOSAL_PATTERNS)
+
+
 TENTATIVE_PATTERNS = [
     rf"\bi(?:'m| am)\s+leaning\s+"
     rf"(?:toward|towards)\s+{PLAYER}",
