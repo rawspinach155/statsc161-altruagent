@@ -116,7 +116,15 @@ def enumerate_joint_worlds(
 # COLLECT PUBLIC ROLE CLAIMS
 # ============================================================
 
-def collect_role_claims(parsed, memory):
+def collect_role_claims(
+    parsed,
+    memory,
+    *,
+    evidence_extractor=None,
+):
+
+    if evidence_extractor is None:
+        evidence_extractor = extract_evidence
 
     claims = {}
 
@@ -129,7 +137,7 @@ def collect_role_claims(parsed, memory):
         if sender not in valid_seats:
             continue
 
-        evidence = extract_evidence(
+        evidence = evidence_extractor(
             message["content"],
             valid_seats,
         )
@@ -457,6 +465,7 @@ def analyze_joint_inference(
     memory,
     *,
     claim_strength=1.0,
+    evidence_extractor=None,
 ):
 
     initial_wolves = resolve_wolf_count(parsed)
@@ -471,6 +480,7 @@ def analyze_joint_inference(
     claims = collect_role_claims(
         parsed,
         memory,
+        evidence_extractor=evidence_extractor,
     )
 
     public = public_state(parsed)

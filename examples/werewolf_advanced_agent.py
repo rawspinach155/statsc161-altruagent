@@ -815,6 +815,25 @@ class WerewolfAdvancedAgent(LLMAgent):
                 ),
             }
 
+        village_review_enabled = (
+            getattr(self, "_village_decision_review", False)
+            and parsed["own_role"] in {"villager", "seer"}
+        )
+
+        if village_review_enabled:
+
+            from examples.llm.werewolf_decision_quality import (
+                VILLAGE_GUIDANCE,
+                assess_vote,
+                as_seat,
+            )
+
+            analysis["village_decision_guidance"] = (
+                VILLAGE_GUIDANCE
+            )
+
+        retained_decision = None
+
         # Preserve relevant state while avoiding
         # duplicated raw message payloads.
         compact_state = {
@@ -949,6 +968,119 @@ class WerewolfAdvancedAgent(LLMAgent):
 
                 value = choice.build(answer)
 
+                if retained_decision is not None:
+
+                    self._log(
+                        "[v55-review] Reconsidered vote: "
+                        f"Original={retained_decision[1].get('action_id')} "
+                        f"Final={answer.get('action_id')}"
+                    )
+
+                    return value, answer
+
+                if (
+                    village_review_enabled
+                    and choice.kind == "choose_action"
+                    and parsed["phase"] == "day_vote"
+                    and attempt < starter.MAX_ATTEMPTS
+                    and self._provider_takes_timeout
+                    and deadline - self._clock()
+                    >= max(8.0, MIN_REQUEST_SECONDS)
+                ):
+
+                    try:
+
+                        compact_joint = analysis.get(
+                            "v5_analysis", {}
+                        ).get(
+                            "joint_inference", {}
+                        )
+
+                        if "role_probabilities" in compact_joint:
+
+                            legal_targets = set()
+
+                            for action in state.legal_actions:
+
+                                target = as_seat(
+                                    action.action_id
+                                )
+
+                                if (
+                                    str(action.label).strip().lower()
+                                    == "abstain"
+                                ):
+                                    continue
+
+                                if target is not None:
+                                    legal_targets.add(target)
+
+                            selected = as_seat(
+                                answer.get("action_id")
+                            )
+
+                            review = assess_vote(
+                                parsed,
+                                compact_joint,
+                                selected,
+                                legal_targets,
+                            )
+
+                            if review["reconsider"]:
+
+                                review_messages = [
+                                    {
+                                        "role": "assistant",
+                                        "content": json.dumps(
+                                            answer,
+                                            default=str,
+                                        ),
+                                    },
+                                    {
+                                        "role": "user",
+                                        "content": json.dumps({
+                                            "decision_quality_review": (
+                                                review["concerns"]
+                                            ),
+                                            "instructions": (
+                                                "Reconsider the previous vote "
+                                                "using the available evidence. "
+                                                "These concerns are advisory. "
+                                                "Claims and probability estimates "
+                                                "are not verified facts. "
+                                                "You may retain or revise your "
+                                                "vote. Return one legal action "
+                                                "using the original schema."
+                                            ),
+                                        }, default=str),
+                                    },
+                                ]
+
+                                self._log(
+                                    "[v55-review] Reconsideration "
+                                    + json.dumps(
+                                        review["concerns"],
+                                        default=str,
+                                    )
+                                )
+
+                                retained_decision = (
+                                    value, answer
+                                )
+
+                                messages.extend(
+                                    review_messages
+                                )
+
+                                continue
+
+                    except Exception as exc:
+
+                        self._log(
+                            "[v55-review] Assessment error: "
+                            + str(exc)
+                        )
+
                 return value, answer
 
             except (
@@ -972,6 +1104,15 @@ class WerewolfAdvancedAgent(LLMAgent):
                         "using the legal options."
                     ),
                 })
+
+        if retained_decision is not None:
+
+            self._log(
+                "[v55-review] Reconsideration incomplete; "
+                "retaining original legal decision."
+            )
+
+            return retained_decision
 
         return None, None
 

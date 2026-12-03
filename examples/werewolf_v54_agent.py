@@ -60,6 +60,8 @@ def serialize(value):
 
 class WerewolfV54Agent(WerewolfV51Agent):
 
+    observation_output_dir = None
+
     def __init__(self, provider):
 
         super().__init__(provider)
@@ -113,7 +115,7 @@ class WerewolfV54Agent(WerewolfV51Agent):
             self._record_number += 1
 
             directory = (
-                OUTPUT_DIR
+                (self.observation_output_dir or OUTPUT_DIR)
                 / identity["session_id"]
                 / f"seat_{identity['seat']}"
             )
