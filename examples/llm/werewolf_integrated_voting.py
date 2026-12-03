@@ -46,6 +46,7 @@ def build_private_configuration_distribution(
     memory,
     *,
     claim_strength=1.0,
+    evidence_extractor=None,
 ):
 
     wolf_count = resolve_wolf_count(parsed)
@@ -64,6 +65,7 @@ def build_private_configuration_distribution(
     claims = collect_role_claims(
         parsed,
         memory,
+        evidence_extractor=evidence_extractor,
     )
 
     weights = calculate_world_weights(
@@ -233,6 +235,7 @@ def simulate_integrated_voting(
     claim_strength=1.0,
     candidate_votes=None,
     near_optimal_margin=0.05,
+    evidence_extractor=None,
 ):
 
     if simulations < 1:
@@ -257,6 +260,7 @@ def simulate_integrated_voting(
             parsed,
             memory,
             claim_strength=claim_strength,
+            evidence_extractor=evidence_extractor,
         )
 
     if not joint_analysis.get("available"):
@@ -271,6 +275,7 @@ def simulate_integrated_voting(
             parsed,
             memory,
             claim_strength=claim_strength,
+            evidence_extractor=evidence_extractor,
         )
     )
 

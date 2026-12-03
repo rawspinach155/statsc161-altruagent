@@ -20,9 +20,19 @@ from itertools import combinations
 # CONFIGURATION
 # ============================================================
 
+# Default role configurations supported by GAMES.md
+# and our previously verified 8-player observations.
+# Explicit role counts and known wolf teammates
+# take precedence when available.
 DEFAULT_WOLF_COUNTS = {
     7: 2,
+    8: 2,
+    10: 2,
+    12: 3,
+    13: 3,
     14: 3,
+    15: 3,
+    16: 4,
 }
 
 # Heuristic log-weight adjustments.

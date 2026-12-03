@@ -59,7 +59,7 @@ from examples.llm.werewolf_communication import (
 
 VOTING_SIMULATIONS = 1000
 
-MAX_VOTE_RANKINGS = 14
+MAX_VOTE_RANKINGS = 16
 
 MAX_ROLE_RANKINGS = 6
 
@@ -241,6 +241,26 @@ Keep public reasoning summaries neutral.
 
 class WerewolfV5Agent(WerewolfAdvancedAgent):
 
+    _expanded_village_evidence = False
+
+    def _get_evidence_extractor(self, parsed):
+
+        if (
+            self._expanded_village_evidence
+            and parsed["own_role"] in {
+                "villager", "seer"
+            }
+        ):
+
+            from examples.llm.werewolf_evidence_v55 import (
+                extract_evidence,
+            )
+
+            return extract_evidence
+
+        return None
+
+
     def _ask(
         self,
         choice,
@@ -307,9 +327,14 @@ class WerewolfV5Agent(WerewolfAdvancedAgent):
 
         try:
 
+            evidence_extractor = (
+                self._get_evidence_extractor(parsed)
+            )
+
             joint = analyze_joint_inference(
                 parsed,
                 self.memory,
+                evidence_extractor=evidence_extractor,
             )
 
             if not joint.get("available"):
@@ -321,7 +346,8 @@ class WerewolfV5Agent(WerewolfAdvancedAgent):
 
                 self._log(
                     "[werewolf-v5] "
-                    "Joint inference unavailable"
+                    "Joint inference unavailable: "
+                    + str(joint.get("reason"))
                 )
 
                 return analysis
@@ -348,6 +374,7 @@ class WerewolfV5Agent(WerewolfAdvancedAgent):
                     self.memory,
                     joint_analysis=joint,
                     simulations=VOTING_SIMULATIONS,
+                    evidence_extractor=evidence_extractor,
                 )
 
                 communication = analyze_communication(
