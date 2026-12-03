@@ -59,7 +59,7 @@ from examples.llm.werewolf_communication import (
 
 VOTING_SIMULATIONS = 1000
 
-MAX_VOTE_RANKINGS = 14
+MAX_VOTE_RANKINGS = 16
 
 MAX_ROLE_RANKINGS = 6
 
