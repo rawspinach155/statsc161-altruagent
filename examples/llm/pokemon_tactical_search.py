@@ -623,6 +623,12 @@ def compact_response(response):
     ]
 
 
+from examples.llm.pokemon_response_weights import (
+    build_behavior_response_weights,
+    weighted_mean,
+)
+
+
 def evaluate_candidate(
     candidate,
     responses,
@@ -687,7 +693,27 @@ def evaluate_candidate(
 
         return None, completed_trials
 
-    average_score = mean(
+    weight_result = build_behavior_response_weights(
+        responses,
+        simulation_state,
+    )
+
+    response_weights = weight_result["weights"]
+
+    def response_mean(values):
+
+        values = list(values)
+
+        if not weight_result["adaptation_active"]:
+
+            return mean(values)
+
+        return weighted_mean(
+            values,
+            response_weights,
+        )
+
+    average_score = response_mean(
         outcome["mean_score"]
 
         for outcome in outcomes
@@ -713,7 +739,7 @@ def evaluate_candidate(
 
     for event in UNCERTAINTY_EVENTS:
 
-        frequency = mean(
+        frequency = response_mean(
             outcome[
                 "mean_events_per_trial"
             ].get(event, 0)
@@ -757,7 +783,7 @@ def evaluate_candidate(
         "worst_response": worst["response"],
 
         "expected_ally_knockouts": round(
-            mean(
+            response_mean(
                 outcome[
                     "expected_ally_knockouts"
                 ]
@@ -767,7 +793,7 @@ def evaluate_candidate(
         ),
 
         "expected_opponent_knockouts": round(
-            mean(
+            response_mean(
                 outcome[
                     "expected_opponent_knockouts"
                 ]
@@ -777,7 +803,7 @@ def evaluate_candidate(
         ),
 
         "mean_ally_hp_loss": round(
-            mean(
+            response_mean(
                 outcome["mean_ally_hp_loss"]
 
                 for outcome in outcomes
@@ -785,7 +811,7 @@ def evaluate_candidate(
         ),
 
         "mean_opponent_hp_loss": round(
-            mean(
+            response_mean(
                 outcome["mean_opponent_hp_loss"]
 
                 for outcome in outcomes
@@ -793,7 +819,7 @@ def evaluate_candidate(
         ),
 
         "probability_positive_score": round(
-            mean(
+            response_mean(
                 outcome[
                     "probability_positive_score"
                 ]
@@ -803,7 +829,7 @@ def evaluate_candidate(
         ),
 
         "probability_negative_score": round(
-            mean(
+            response_mean(
                 outcome[
                     "probability_negative_score"
                 ]
@@ -815,6 +841,21 @@ def evaluate_candidate(
         "uncertainty_events_per_turn": (
             uncertainty_events
         ),
+
+        "behavior_weighting": {
+
+            "active": weight_result[
+                "adaptation_active"
+            ],
+
+            "actors": weight_result["actors"],
+
+            "response_weights": [
+                round(weight, 6)
+
+                for weight in response_weights
+            ],
+        },
 
         "responses_evaluated": len(outcomes),
 
@@ -1195,7 +1236,7 @@ def search_tactical_actions(
         "cache": estimator.summary(),
 
         "assumptions": [
-            "Opponent responses have equal weight.",
+            "Opponent responses use blended uniform and observed-behavior heuristic weights when sufficient evidence exists.",
             "Worst response receives 30% score weight.",
             "Only supported actions are simulated.",
             "Switching and redirection are incomplete.",

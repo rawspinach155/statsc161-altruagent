@@ -683,6 +683,106 @@ def generate_opponent_pairs(
     # only maximum-damage combinations.
     selected_pairs = []
 
+    def include_best(predicate):
+
+        if len(selected_pairs) >= pair_limit:
+            return
+
+        if any(
+            predicate(pair)
+            for pair in selected_pairs
+        ):
+            return
+
+        for pair in ranked:
+
+            if pair in selected_pairs:
+                continue
+
+            if predicate(pair):
+
+                selected_pairs.append(pair)
+
+                return
+
+    # Preserve a response where each opponent
+    # independently protects while its partner
+    # attacks.
+
+    for actor in actors:
+
+        include_best(
+            lambda pair, actor=actor: (
+
+                any(
+                    action["actor"] == actor
+
+                    and action["move"] == "protect"
+
+                    for action in pair["actions"]
+                )
+
+                and (
+
+                    len(pair["actions"]) == 1
+
+                    or any(
+                        action["actor"] != actor
+
+                        and action["type"] == "attack"
+
+                        for action in pair["actions"]
+                    )
+                )
+            )
+        )
+
+        # If a Protect + attack response is
+        # unavailable, preserve any supported
+        # Protect response for this opponent.
+
+        include_best(
+            lambda pair, actor=actor: any(
+
+                action["actor"] == actor
+
+                and action["move"] == "protect"
+
+                for action in pair["actions"]
+            )
+        )
+
+    # Preserve joint protection when both
+    # opponents have a Protect hypothesis.
+
+    include_best(
+        lambda pair: (
+
+            len(pair["actions"]) == 2
+
+            and all(
+
+                action["move"] == "protect"
+
+                for action in pair["actions"]
+            )
+        )
+    )
+
+    # Preserve offensive alternatives.
+
+    for category in (
+        "concentrated_attack",
+        "distributed_attack",
+    ):
+
+        include_best(
+            lambda pair, category=category: (
+                pair["category"] == category
+            )
+        )
+
+
     for category in [
         "concentrated_attack",
         "distributed_attack",
@@ -693,19 +793,11 @@ def generate_opponent_pairs(
         "incomplete",
     ]:
 
-        for pair in ranked:
-
-            if (
+        include_best(
+            lambda pair, category=category: (
                 pair["category"] == category
-
-                and pair not in selected_pairs
-
-                and len(selected_pairs) < pair_limit
-            ):
-
-                selected_pairs.append(pair)
-
-                break
+            )
+        )
 
     for pair in ranked:
 
