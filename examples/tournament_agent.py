@@ -7,8 +7,8 @@ import importlib
 from dotenv import load_dotenv
 
 
-POKEMON_AGENT = 'examples.tactical_agent'
-WEREWOLF_AGENT = 'examples.werewolf_v51_agent'
+POKEMON_AGENT = 'examples.pokemon_v9_agent'
+WEREWOLF_AGENT = 'examples.werewolf_v55_agent'
 
 
 class TournamentAgent:
