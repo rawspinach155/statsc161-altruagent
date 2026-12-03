@@ -22,7 +22,7 @@ from examples.llm.pokemon_moves import (
 SPECIES_HYPOTHESES = {
     "chienpao": [
         "iciclecrash",
-        "crunch",
+        "suckerpunch",
         "sacredsword",
         "protect",
     ],
@@ -47,6 +47,34 @@ SPECIES_HYPOTHESES = {
         "taunt",
         "protect",
     ],
+
+    "tornadus": [
+        "bleakwindstorm",
+        "tailwind",
+        "taunt",
+        "protect",
+    ],
+
+    "dragonite": [
+        "extremespeed",
+        "scaleshot",
+        "earthquake",
+        "protect",
+    ],
+
+    "landorustherian": [
+        "earthquake",
+        "rockslide",
+        "uturn",
+        "protect",
+    ],
+
+    "gholdengo": [
+        "makeitrain",
+        "shadowball",
+        "nastyplot",
+        "protect",
+    ],
 }
 
 
@@ -64,9 +92,73 @@ def build_move_hypotheses(pokemon):
         if normalize(move)
     ))
 
-    proposals = SPECIES_HYPOTHESES.get(
-        species, []
+    proposals = list(
+        SPECIES_HYPOTHESES.get(
+            species, []
+        )
     )
+
+    # Preserve offensive and defensive coverage
+    # when revealed moves leave limited space.
+    #
+    # Never replace an actually revealed move.
+    # Never add a fifth move.
+
+    if revealed and len(revealed) < 4:
+
+        def is_offensive(move):
+
+            metadata = get_move_metadata(move)
+
+            return (
+
+                metadata is not None
+
+                and normalize(
+                    metadata.get("category")
+                ) in {"physical", "special"}
+            )
+
+        has_revealed_attack = any(
+            is_offensive(move)
+            for move in revealed
+        )
+
+        prioritized = []
+
+        # First ensure at least one plausible
+        # offensive move when none is revealed.
+
+        if not has_revealed_attack:
+
+            for move in proposals:
+
+                if (
+                    move not in revealed
+                    and is_offensive(move)
+                ):
+
+                    prioritized.append(move)
+
+                    break
+
+        # Then preserve Protect as a possible
+        # response, provided there is room.
+
+        if (
+            "protect" in proposals
+
+            and "protect" not in revealed
+        ):
+
+            prioritized.append("protect")
+
+        # Retain the original proposal order
+        # for all remaining moves.
+
+        proposals = list(dict.fromkeys(
+            prioritized + proposals
+        ))
 
     hypothetical = []
 

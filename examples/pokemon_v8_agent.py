@@ -185,6 +185,25 @@ def compact_uncertain_result(result):
 
         "available": True,
 
+        "behavior_weighting_by_scenario": [
+
+            {
+                "scenario": entry["scenario"],
+
+                "active": entry.get(
+                    "behavior_weighting", {}
+                ).get("active", False),
+
+                "actors": entry.get(
+                    "behavior_weighting", {}
+                ).get("actors", {}),
+            }
+
+            for entry in result["rankings"][0][
+                "scenario_results"
+            ]
+        ],
+
         "mode": "hypothetical_stat_scenarios",
 
         "estimated_species": (

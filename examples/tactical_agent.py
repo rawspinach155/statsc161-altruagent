@@ -54,9 +54,10 @@ TACTICAL_STRATEGY = [
     ),
 
     (
-        "Opponent action hypotheses are equally weighted "
-        "for evaluation. They are not calibrated "
-        "predictions of opponent behavior."
+        "Opponent responses use blended uniform and "
+        "observed-behavior heuristic weights when "
+        "sufficient evidence exists. These weights "
+        "are not calibrated opponent probabilities."
     ),
 
     (
@@ -290,6 +291,26 @@ def compact_tactical_result(result):
             "assumptions"
         ],
     }
+
+    # Response weights are shared by candidates
+    # evaluated against the same response set.
+
+    behavior = result["rankings"][0].get(
+        "behavior_weighting", {}
+    )
+
+    if behavior:
+
+        compact["behavior_weighting"] = {
+
+            "active": behavior.get(
+                "active", False
+            ),
+
+            "actors": behavior.get(
+                "actors", {}
+            ),
+        }
 
     if result["ranking_stage"] == "refined":
 

@@ -523,6 +523,10 @@ def evaluate_across_scenarios(
 
                 "uncertainty":
                     result["uncertainty_events_per_turn"],
+
+                "behavior_weighting":
+                    result.get("behavior_weighting", {}),
+
             }
 
             for result in evaluations
@@ -809,6 +813,11 @@ def search_uncertain_actions(
             "Unmodeled opponent actions may be more dangerous.",
 
             "Scenario weights are not calibrated probabilities.",
+
+            "Opponent responses within each scenario "
+            "use blended behavior-informed heuristic weights "
+            "when sufficient observed evidence exists.",
+
 
             "Worst statistical scenario receives 30% weight.",
 
