@@ -14,8 +14,11 @@ from collections import defaultdict
 from examples.llm.pokemon_stats import normalize
 
 from examples.llm.pokemon_dynamic import (
-    parse_actor,
     get_own_side,
+)
+
+from examples.llm.pokemon_identity import (
+    PokemonIdentityResolver,
 )
 
 
@@ -43,6 +46,8 @@ class OpponentBehavior:
             "p1": "p2",
             "p2": "p1",
         }.get(self.own_side)
+
+        self.identity = PokemonIdentityResolver()
 
         self.turn = 0
 
@@ -97,8 +102,8 @@ class OpponentBehavior:
 
                 continue
 
-            side, species = parse_actor(
-                parts[2]
+            side, species = self.identity.process_event(
+                parts
             )
 
             if side != self.opponent_side:
@@ -131,7 +136,7 @@ class OpponentBehavior:
                     (
                         target_side,
                         target_species,
-                    ) = parse_actor(parts[4])
+                    ) = self.identity.resolve(parts[4])
 
                 self.moves[species].append({
                     "turn": self.turn,

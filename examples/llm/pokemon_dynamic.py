@@ -16,6 +16,11 @@ from examples.llm.pokemon_stats import (
 )
 
 
+from examples.llm.pokemon_identity import (
+    PokemonIdentityResolver,
+)
+
+
 # ============================================================
 # PROTOCOL PARSING
 # ============================================================
@@ -64,6 +69,8 @@ class DynamicBattleState:
             "p2": "p1",
         }.get(self.own_side)
 
+        self.identity = PokemonIdentityResolver()
+
         self.positions = {}
 
         self.entry_turns = {}
@@ -110,7 +117,9 @@ class DynamicBattleState:
             if len(parts) < 3:
                 continue
 
-            side, species = parse_actor(parts[2])
+            side, species = self.identity.process_event(
+                parts
+            )
 
             if side is None:
                 continue

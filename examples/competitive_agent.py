@@ -457,6 +457,32 @@ class LLMAgent:
         if game_type.startswith("pokemon"):
             system_prompt += "\n\n" + _POKEMON_STRATEGY
 
+        # V9 optional tactical candidate interface.
+        if getattr(
+            self,
+            "_candidate_selection_enabled",
+            False,
+        ) and game_type.startswith("pokemon"):
+
+            from examples.llm.pokemon_candidate_adapter import (
+                adapt_candidate_choice,
+            )
+
+            try:
+
+                choice = adapt_candidate_choice(
+                    choice,
+                    state,
+                    log=self._log,
+                )
+
+            except Exception as error:
+
+                self._log(
+                    "[v9] Candidate interface unavailable: "
+                    f"{type(error).__name__}: {error}"
+                )
+
         # Assemble all information needed for this decision.
         messages = [
             {
@@ -513,6 +539,24 @@ class LLMAgent:
                 )
             )
 
+        # Preserve a legal LLM decision if tactical
+        # reconsideration fails or runs out of time.
+
+        retained_decision = None
+
+        reconsideration_enabled = (
+
+            getattr(
+                self,
+                "_candidate_selection_enabled",
+                False,
+            )
+
+            and bool(
+                choice.prompt.get("tactical_candidates")
+            )
+        )
+
         for attempt in range(1, MAX_ATTEMPTS + 1):
 
             limit: dict = {}
@@ -553,7 +597,79 @@ class LLMAgent:
                 )
 
                 # Validate the model's chosen action.
-                return choice.build(answer), answer
+                value = choice.build(answer)
+
+                if (
+                    reconsideration_enabled
+                    and retained_decision is None
+                    and attempt < MAX_ATTEMPTS
+                ):
+
+                    from examples.llm.pokemon_decision_quality import (
+                        assess_candidate_decision,
+                        MIN_RECONSIDERATION_SECONDS,
+                    )
+
+                    try:
+
+                        quality = assess_candidate_decision(
+                            choice,
+                            answer,
+                        )
+
+                    except Exception as error:
+
+                        self._log(
+                            "[v9] Quality assessment unavailable: "
+                            f"{type(error).__name__}: {error}"
+                        )
+
+                        quality = None
+
+                    enough_time = (
+
+                        deadline is None
+
+                        or deadline - self._clock()
+                        >= MIN_RECONSIDERATION_SECONDS
+                    )
+
+                    if quality and enough_time:
+
+                        retained_decision = (
+                            value,
+                            answer,
+                        )
+
+                        self._log(
+                            "[v9] Tactical reconsideration: "
+                            + json.dumps(quality)
+                        )
+
+                        messages.append({
+
+                            "role": "assistant",
+
+                            "content": json.dumps(answer),
+                        })
+
+                        messages.append({
+
+                            "role": "user",
+
+                            "content": json.dumps(quality),
+                        })
+
+                        continue
+
+                if retained_decision is not None:
+
+                    self._log(
+                        "[v9] Reconsidered decision: "
+                        + json.dumps(answer)
+                    )
+
+                return value, answer
 
             except (ProviderError, InvalidChoice) as exc:
 
@@ -572,6 +688,15 @@ class LLMAgent:
                         ),
                     }
                 )
+
+        if retained_decision is not None:
+
+            self._log(
+                "[v9] Reconsideration incomplete; "
+                "retaining original legal LLM decision."
+            )
+
+            return retained_decision
 
         return None, None
 
